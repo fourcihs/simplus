@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistem Manajemen Sekolah — Jadwal, SK & Akademik</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; }
+      .print-area { box-shadow: none !important; border: none !important; padding: 0 !important; }
+    }
+    .cell-selected { outline: 3px solid #2563eb; background-color: #dbeafe !important; }
+    .cell-conflict { background-color: #fee2e2 !important; border: 2px solid #dc2626 !important; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- HEADER -->
+  <header class="bg-blue-900 text-white shadow no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight">Sistem Manajemen Sekolah</h1>
+        <p class="text-xs text-blue-200">Jadwal Anti-Bentrok (40m/JP) • Guru 50 JP • SK PDF Otomatis • Kalender Akademik</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="statusBadge" class="text-xs px-2.5 py-1 rounded-full bg-amber-500 text-white font-medium">Mode Demo Lokal</span>
+        <button onclick="openModalAPI()" class="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg font-medium transition">
+          Pengaturan API GAS
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- NAVIGASI TAB -->
+  <nav class="bg-white border-b border-slate-200 sticky top-0 z-20 no-print">
+    <div class="max-w-7xl mx-auto px-4 flex overflow-x-auto gap-1 py-2">
+      <button onclick="switchTab('jadwal')" id="tab-jadwal" class="tab-btn px-4 py-2 text-sm font-semibold rounded-lg bg-blue-900 text-white">Jadwal Mapel</button>
+      <button onclick="switchTab('master')" id="tab-master" class="tab-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:bg-slate-100">Master Data</button>
+      <button onclick="switchTab('sk')" id="tab-sk" class="tab-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:bg-slate-100">Generator SK & Arsip</button>
+      <button onclick="switchTab('kalender')" id="tab-kalender" class="tab-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:bg-slate-100">Kalender Akademik</button>
+    </div>
+  </nav>
+
+  <!-- MAIN CONTENT -->
+  <main class="max-w-7xl mx-auto px-4 py-6">
+
+    <!-- ================= TAB 1: JADWAL MAPEL ================= -->
+    <section id="panel-jadwal" class="space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="generateJadwal()" class="bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold px-4 py-2 rounded-lg transition">
+            Generate Jadwal Otomatis
+          </button>
+          <button onclick="resetUnlocked()" class="bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm font-medium px-3 py-2 rounded-lg transition">
+            Reset (Kecuali Locked)
+          </button>
+          <button onclick="simpanJadwalKeSheets()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-3 py-2 rounded-lg transition">
+            Simpan ke Sheets
+          </button>
+          <button onclick="window.print()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-3 py-2 rounded-lg transition">
+            Cetak / PDF
+          </button>
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="text-xs font-medium text-slate-600">Pilih Kelas:</label>
+          <select id="filterKelas" onchange="renderJadwal()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"></select>
+        </div>
+      </div>
+
+      <!-- Alert Bentrok -->
+      <div id="conflictAlert" class="hidden bg-red-50 border border-red-200 text-red-800 rounded-xl p-3 text-sm no-print"></div>
+
+      <!-- Info Edit Manual -->
+      <div class="bg-blue-50 border border-blue-200 text-blue-900 rounded-xl px-4 py-2.5 text-xs flex flex-wrap justify-between items-center gap-2 no-print">
+        <span><strong>Tips Edit Manual:</strong> Klik satu sel jadwal lalu klik sel tujuan untuk menukar/memindah. Klik ikon <strong>🔒/🔓</strong> di pojok sel untuk mengunci slot agar tidak berubah saat generate ulang.</span>
+        <span class="font-semibold">Merah = Bentrok Guru / Ruang / Request</span>
+      </div>
+
+      <!-- Tabel Jadwal (Print Area) -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 print-area overflow-x-auto">
+        <div class="text-center mb-4 border-b border-slate-300 pb-3">
+          <h2 id="kopSekolah" class="text-lg font-bold uppercase tracking-wide">SMA NEGERI CONTOH</h2>
+          <p class="text-xs text-slate-600">JADWAL PELAJARAN SEMESTER GANJIL TAHUN AJARAN 2026/2027 — <span id="labelKelasCetak" class="font-bold"></span></p>
+        </div>
+        <table class="w-full border-collapse text-xs">
+          <thead>
+            <tr class="bg-blue-900 text-white">
+              <th class="border border-slate-300 p-2 w-16">JP</th>
+              <th class="border border-slate-300 p-2 w-24">Waktu</th>
+              <th class="border border-slate-300 p-2">Senin</th>
+              <th class="border border-slate-300 p-2">Selasa</th>
+              <th class="border border-slate-300 p-2">Rabu</th>
+              <th class="border border-slate-300 p-2">Kamis</th>
+              <th class="border border-slate-300 p-2">Jumat</th>
+            </tr>
+          </thead>
+          <tbody id="jadwalBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: MASTER DATA ================= -->
+    <section id="panel-master" class="hidden space-y-6">
+      <!-- Master Guru -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+          <h2 class="text-base font-bold text-slate-800">Master Guru (Dukungan 50 JP & Request)</h2>
+          <button onclick="tambahGuruDemo()" class="text-xs bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 rounded-lg">+ Tambah Guru</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-left">
+                <th class="border p-2">ID</th>
+                <th class="border p-2">Nama Guru</th>
+                <th class="border p-2">NIP/NUPTK</th>
+                <th class="border p-2">Max JP</th>
+                <th class="border p-2">Gabung Kelas</th>
+                <th class="border p-2">Request Tidak Bisa (Hari-JP)</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyGuru"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Master Kelas -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <h2 class="text-base font-bold text-slate-800 mb-3">Master Kelas (Kode Blok untuk Kelas Berdekatan)</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-left">
+                <th class="border p-2">ID Kelas</th>
+                <th class="border p-2">Nama Kelas</th>
+                <th class="border p-2">Tingkat</th>
+                <th class="border p-2">Kode Blok</th>
+                <th class="border p-2">Wali Kelas</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyKelas"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Distribusi Mapel -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <h2 class="text-base font-bold text-slate-800 mb-3">Distribusi Mapel</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-left">
+                <th class="border p-2">ID Guru</th>
+                <th class="border p-2">Mapel</th>
+                <th class="border p-2">Kelas</th>
+                <th class="border p-2">Total JP</th>
+                <th class="border p-2">Pecahan JP</th>
+                <th class="border p-2">Ruang Khusus</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyDist"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: GENERATOR SK & ARSIP ================= -->
+    <section id="panel-sk" class="hidden space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <h2 class="text-base font-bold text-slate-800 mb-1">Generator SK Otomatis ke PDF (Google Drive)</h2>
+        <p class="text-xs text-slate-500 mb-4">Nomor surat dibuat berurutan otomatis dan tercatat di tab <code>Agenda_Surat_SK</code>.</p>
+
+        <form id="formSK" onsubmit="submitGenerateSK(event)" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Jenis SK</label>
+            <select id="skJenis" class="w-full border rounded-lg px-3 py-2">
+              <option value="SK_KBM">SK KBM (Tarik otomatis rincian Mapel & JP)</option>
+              <option value="SK_KEGIATAN">SK Kegiatan Sekolah</option>
+              <option value="SK_EKSKUL">SK Pembina Ekskul</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Pilih Guru / Penerima</label>
+            <select id="skGuru" class="w-full border rounded-lg px-3 py-2"></select>
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs font-semibold mb-1">Perihal SK</label>
+            <input type="text" id="skPerihal" required placeholder="Contoh: Pembagian Tugas Mengajar Semester Ganjil 2026/2027" class="w-full border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Tahun Ajaran</label>
+            <input type="text" id="skTA" value="2026/2027" class="w-full border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Semester</label>
+            <select id="skSemester" class="w-full border rounded-lg px-3 py-2">
+              <option value="Ganjil">Ganjil</option>
+              <option value="Genap">Genap</option>
+            </select>
+          </div>
+          <div class="md:col-span-2">
+            <button type="submit" id="btnGenSK" class="bg-blue-700 hover:bg-blue-800 text-white font-semibold px-5 py-2.5 rounded-lg text-sm transition">
+              Generate SK & Simpan PDF
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">Arsip Agenda Surat SK</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-left">
+                <th class="border p-2">No</th>
+                <th class="border p-2">Nomor Surat</th>
+                <th class="border p-2">Tanggal</th>
+                <th class="border p-2">Jenis</th>
+                <th class="border p-2">Perihal</th>
+                <th class="border p-2">Penerima</th>
+                <th class="border p-2">File PDF</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyAgenda"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: KALENDER AKADEMIK ================= -->
+    <section id="panel-kalender" class="hidden space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <h2 class="text-base font-bold text-slate-800 mb-3">Tambah Agenda Kalender Akademik</h2>
+        <form onsubmit="tambahAgenda(event)" class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+          <input type="date" id="kalMulai" required class="border rounded-lg px-2.5 py-2" />
+          <input type="date" id="kalSelesai" required class="border rounded-lg px-2.5 py-2" />
+          <input type="text" id="kalNama" required placeholder="Nama Kegiatan (misal: PAS Ganjil)" class="border rounded-lg px-2.5 py-2" />
+          <select id="kalKat" class="border rounded-lg px-2.5 py-2">
+            <option value="Ujian">Ujian</option>
+            <option value="Libur">Libur</option>
+            <option value="Kegiatan">Kegiatan Sekolah</option>
+            <option value="Rapat">Rapat / MGMP</option>
+          </select>
+          <button type="submit" class="bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2 rounded-lg md:col-span-4">
+            + Tambah ke Kalender Akademik
+          </button>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 overflow-x-auto">
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="bg-slate-100 text-left">
+              <th class="border p-2">Mulai</th>
+              <th class="border p-2">Selesai</th>
+              <th class="border p-2">Kegiatan</th>
+              <th class="border p-2">Kategori</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyKalender"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL API GAS -->
+  <div id="modalAPI" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
+      <h3 class="text-base font-bold mb-1">Hubungkan ke Google Apps Script (API)</h3>
+      <p class="text-xs text-slate-500 mb-4">Tempel Web App URL (berakhiran <code>/exec</code>) dari hasil Deploy Google Apps Script.</p>
+      <input type="url" id="inputApiUrl" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border rounded-lg px-3 py-2 text-sm mb-4" />
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModalAPI()" class="px-4 py-2 text-sm rounded-lg border">Tutup</button>
+        <button onclick="simpanApiUrl()" class="px-4 py-2 text-sm rounded-lg bg-blue-700 text-white font-semibold">Simpan & Tarik Data</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+    const SLOTS = [
+      { jp: '0', waktu: '06:30–06:40', status: 'Pembiasaan' },
+      { jp: '1', waktu: '06:40–07:20', status: 'KBM' },
+      { jp: '2', waktu: '07:20–08:00', status: 'KBM' },
+      { jp: '3', waktu: '08:00–08:40', status: 'KBM' },
+      { jp: '4', waktu: '08:40–09:20', status: 'KBM' },
+      { jp: 'IST1', waktu: '09:20–09:40', status: 'Istirahat' },
+      { jp: '5', waktu: '09:40–10:20', status: 'KBM' },
+      { jp: '6', waktu: '10:20–11:00', status: 'KBM' },
+      { jp: '7', waktu: '11:00–11:40', status: 'KBM' },
+      { jp: '8', waktu: '11:40–12:20', status: 'KBM' },
+      { jp: 'IST2', waktu: '12:20–13:00', status: 'Istirahat' },
+      { jp: '9', waktu: '13:00–13:40', status: 'KBM' },
+      { jp: '10', waktu: '13:40–14:20', status: 'KBM' }
+    ];
+
+    let apiUrl = localStorage.getItem('gas_api_url') || '';
+    let selectedCell = null;
+
+    // STATE DATA (Default Mode Demo)
+    let state = {
+      Master_Guru: [
+        { ID_Guru: 'G01', Nama_Guru: 'Drs. Hendra Wijaya', NIP_NUPTK: '197801012005011001', Max_JP: '50', Boleh_Gabung_Kelas: 'Ya', Request_Tidak_Bisa: '' },
+        { ID_Guru: 'G02', Nama_Guru: 'Siti Aminah, S.Pd.', NIP_NUPTK: '198505122010012003', Max_JP: '24', Boleh_Gabung_Kelas: 'Tidak', Request_Tidak_Bisa: 'Jumat-5,Jumat-6' },
+        { ID_Guru: 'G03', Nama_Guru: 'Budi Santoso, S.Kom.', NIP_NUPTK: '199002142019031002', Max_JP: '24', Boleh_Gabung_Kelas: 'Tidak', Request_Tidak_Bisa: 'Senin-2' }
+      ],
+      Master_Kelas: [
+        { ID_Kelas: 'X-1', Nama_Kelas: 'X-1', Tingkat: '10', Kode_Blok: 'BLOK-A', Wali_Kelas: 'Siti Aminah, S.Pd.' },
+        { ID_Kelas: 'X-2', Nama_Kelas: 'X-2', Tingkat: '10', Kode_Blok: 'BLOK-A', Wali_Kelas: 'Budi Santoso, S.Kom.' }
+      ],
+      Distribusi_Mapel: [
+        { ID_Guru: 'G01', Mapel: 'Matematika', ID_Kelas: 'X-1', Total_JP: '4', Pecahan_JP: '2+2', Wajib_Ruang_Khusus: '' },
+        { ID_Guru: 'G01', Mapel: 'Matematika', ID_Kelas: 'X-2', Total_JP: '4', Pecahan_JP: '2+2', Wajib_Ruang_Khusus: '' },
+        { ID_Guru: 'G02', Mapel: 'B. Indonesia', ID_Kelas: 'X-1', Total_JP: '4', Pecahan_JP: '2+2', Wajib_Ruang_Khusus: '' },
+        { ID_Guru: 'G02', Mapel: 'B. Indonesia', ID_Kelas: 'X-2', Total_JP: '4', Pecahan_JP: '2+2', Wajib_Ruang_Khusus: '' },
+        { ID_Guru: 'G03', Mapel: 'Informatika', ID_Kelas: 'X-1', Total_JP: '2', Pecahan_JP: '2', Wajib_Ruang_Khusus: 'Lab Komputer' },
+        { ID_Guru: 'G03', Mapel: 'Informatika', ID_Kelas: 'X-2', Total_JP: '2', Pecahan_JP: '2', Wajib_Ruang_Khusus: 'Lab Komputer' }
+      ],
+      Jadwal_Final: [],
+      Agenda_Surat_SK: [],
+      Kalender_Akademik: [
+        { Tanggal_Mulai: '2026-12-07', Tanggal_Selesai: '2026-12-12', Nama_Kegiatan: 'Penilaian Akhir Semester (PAS)', Kategori: 'Ujian' },
+        { Tanggal_Mulai: '2026-12-21', Tanggal_Selesai: '2027-01-02', Nama_Kegiatan: 'Libur Semester Ganjil', Kategori: 'Libur' }
+      ]
+    };
+
+    // INIT
+    window.addEventListener('DOMContentLoaded', () => {
+      if (apiUrl) {
+        updateBadge(true);
+        tarikDataDariSheets();
+      } else {
+        refreshUI();
+        generateJadwal();
+      }
+    });
+
+    function switchTab(name) {
+      document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
+      document.getElementById('panel-' + name).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.className = 'tab-btn px-4 py-2 text-sm font-medium rounded-lg text-slate-600 hover:bg-slate-100';
+      });
+      document.getElementById('tab-' + name).className = 'tab-btn px-4 py-2 text-sm font-semibold rounded-lg bg-blue-900 text-white';
+    }
+
+    function refreshUI() {
+      const selKelas = document.getElementById('filterKelas');
+      const curK = selKelas.value;
+      selKelas.innerHTML = state.Master_Kelas.map(k => `<option value="${k.ID_Kelas}">${k.Nama_Kelas} (${k.Kode_Blok})</option>`).join('');
+      if (curK && state.Master_Kelas.some(k => k.ID_Kelas === curK)) selKelas.value = curK;
+
+      document.getElementById('skGuru').innerHTML = state.Master_Guru.map(g => `<option value="${g.ID_Guru}">${g.Nama_Guru}</option>`).join('');
+
+      document.getElementById('tbodyGuru').innerHTML = state.Master_Guru.map(g => `
+        <tr>
+          <td class="border p-2 font-mono">${g.ID_Guru}</td>
+          <td class="border p-2 font-medium">${g.Nama_Guru}</td>
+          <td class="border p-2">${g.NIP_NUPTK || '-'}</td>
+          <td class="border p-2 text-center">${g.Max_JP}</td>
+          <td class="border p-2 text-center">${g.Boleh_Gabung_Kelas === 'Ya' ? '✅ Ya' : 'Tidak'}</td>
+          <td class="border p-2 text-red-600">${g.Request_Tidak_Bisa || '-'}</td>
+        </tr>`).join('');
+
+      document.getElementById('tbodyKelas').innerHTML = state.Master_Kelas.map(k => `
+        <tr>
+          <td class="border p-2 font-mono">${k.ID_Kelas}</td>
+          <td class="border p-2 font-medium">${k.Nama_Kelas}</td>
+          <td class="border p-2">${k.Tingkat}</td>
+          <td class="border p-2"><span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded">${k.Kode_Blok}</span></td>
+          <td class="border p-2">${k.Wali_Kelas || '-'}</td>
+        </tr>`).join('');
+
+      document.getElementById('tbodyDist').innerHTML = state.Distribusi_Mapel.map(d => `
+        <tr>
+          <td class="border p-2 font-mono">${d.ID_Guru}</td>
+          <td class="border p-2 font-medium">${d.Mapel}</td>
+          <td class="border p-2">${d.ID_Kelas}</td>
+          <td class="border p-2 text-center">${d.Total_JP}</td>
+          <td class="border p-2 text-center">${d.Pecahan_JP}</td>
+          <td class="border p-2">${d.Wajib_Ruang_Khusus || '-'}</td>
+        </tr>`).join('');
+
+      document.getElementById('tbodyAgenda').innerHTML = state.Agenda_Surat_SK.length
+        ? state.Agenda_Surat_SK.map(a => `
+          <tr>
+            <td class="border p-2">${a.No_Urut}</td>
+            <td class="border p-2 font-mono">${a.Nomor_Surat}</td>
+            <td class="border p-2">${a.Tanggal_SK}</td>
+            <td class="border p-2">${a.Jenis_SK}</td>
+            <td class="border p-2">${a.Perihal}</td>
+            <td class="border p-2">${a.Penerima_Guru}</td>
+            <td class="border p-2"><a href="${a.Link_PDF}" target="_blank" class="text-blue-600 underline">Buka PDF</a></td>
+          </tr>`).join('')
+        : '<tr><td colspan="7" class="border p-4 text-center text-slate-400">Belum ada SK yang diterbitkan.</td></tr>';
+
+      document.getElementById('tbodyKalender').innerHTML = state.Kalender_Akademik.map(k => `
+        <tr>
+          <td class="border p-2">${k.Tanggal_Mulai}</td>
+          <td class="border p-2">${k.Tanggal_Selesai}</td>
+          <td class="border p-2 font-medium">${k.Nama_Kegiatan}</td>
+          <td class="border p-2"><span class="bg-slate-200 px-2 py-0.5 rounded">${k.Kategori}</span></td>
+        </tr>`).join('');
+
+      renderJadwal();
+    }
+
+    // ================= ALGORITMA GENERATOR JADWAL ANTI-BENTROK =================
+    function getGuru(id) { return state.Master_Guru.find(g => g.ID_Guru === id); }
+    function getKelas(id) { return state.Master_Kelas.find(k => k.ID_Kelas === id); }
+
+    function isSlotValid(hari, jp, idKelas, idGuru, ruang, existingList) {
+      if (hari === 'Senin' && jp === '1') return false;
+      if (hari === 'Jumat' && Number(jp) > 6) return false;
+
+      const guru = getGuru(idGuru);
+      if (guru && guru.Request_Tidak_Bisa) {
+        const blocked = guru.Request_Tidak_Bisa.split(',').map(s => s.trim());
+        if (blocked.includes(`${hari}-${jp}`) || blocked.includes(`${hari}-ALL`)) return false;
+      }
+
+      const bentrokKelas = existingList.some(x => x.Hari === hari && x.Urutan_JP === jp && x.ID_Kelas === idKelas);
+      if (bentrokKelas) return false;
+
+      if (ruang) {
+        const bentrokRuang = existingList.some(x => x.Hari === hari && x.Urutan_JP === jp && x.Ruangan === ruang);
+        if (bentrokRuang) return false;
+      }
+
+      const bentrokGuru = existingList.filter(x => x.Hari === hari && x.Urutan_JP === jp && x.ID_Guru === idGuru);
+      if (bentrokGuru.length > 0) {
+        if (guru && guru.Boleh_Gabung_Kelas === 'Ya') {
+          const kelasBaru = getKelas(idKelas);
+          const semuaBlokSama = bentrokGuru.every(b => {
+            const kLama = getKelas(b.ID_Kelas);
+            return kLama && kelasBaru && kLama.Kode_Blok === kelasBaru.Kode_Blok;
+          });
+          if (!semuaBlokSama) return false;
+        } else {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function generateJadwal() {
+      const locked = state.Jadwal_Final.filter(j => j.Locked === 'TRUE' || j.Locked === true);
+      const hasil = [...locked];
+      const jpKBM = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'];
+
+      state.Distribusi_Mapel.forEach(d => {
+        const pecahan = (d.Pecahan_JP || d.Total_JP).toString().split('+').map(n => Number(n.trim()) || 1);
+        const sudahAda = hasil.filter(x => x.ID_Kelas === d.ID_Kelas && x.Mapel === d.Mapel && x.ID_Guru === d.ID_Guru).length;
+        let sisaJP = Number(d.Total_JP) - sudahAda;
+
+        pecahan.forEach(blok => {
+          if (sisaJP <= 0) return;
+          const durasi = Math.min(blok, sisaJP);
+          let ditempatkan = false;
+
+          for (const hari of HARI) {
+            if (ditempatkan) break;
+            for (let i = 0; i <= jpKBM.length - durasi; i++) {
+              const slice = jpKBM.slice(i, i + durasi);
+              if (slice.every(jp => isSlotValid(hari, jp, d.ID_Kelas, d.ID_Guru, d.Wajib_Ruang_Khusus, hasil))) {
+                slice.forEach(jp => {
+                  const gabung = hasil.some(x => x.Hari === hari && x.Urutan_JP === jp && x.ID_Guru === d.ID_Guru);
+                  hasil.push({
+                    ID_Jadwal: `${d.ID_Kelas}-${hari}-${jp}`,
+                    Hari: hari,
+                    Urutan_JP: jp,
+                    ID_Kelas: d.ID_Kelas,
+                    ID_Guru: d.ID_Guru,
+                    Mapel: d.Mapel,
+                    Mode_Gabungan: gabung ? 'GABUNGAN' : 'NORMAL',
+                    Ruangan: d.Wajib_Ruang_Khusus || '',
+                    Locked: 'FALSE'
+                  });
+                });
+                sisaJP -= durasi;
+                ditempatkan = true;
+                break;
+              }
+            }
+          }
+        });
+      });
+
+      state.Jadwal_Final = hasil;
+      renderJadwal();
+    }
+
+    function resetUnlocked() {
+      state.Jadwal_Final = state.Jadwal_Final.filter(j => j.Locked === 'TRUE' || j.Locked === true);
+      renderJadwal();
+    }
+
+    function renderJadwal() {
+      const kelasAktif = document.getElementById('filterKelas').value || (state.Master_Kelas[0] && state.Master_Kelas[0].ID_Kelas);
+      document.getElementById('labelKelasCetak').textContent = `KELAS ${kelasAktif || '-'}`;
+      const tbody = document.getElementById('jadwalBody');
+      const conflicts = [];
+
+      tbody.innerHTML = SLOTS.map(s => {
+        if (s.status !== 'KBM') {
+          return `<tr class="bg-amber-50 text-amber-900 font-semibold">
+            <td class="border border-slate-300 p-2 text-center">${s.jp}</td>
+            <td class="border border-slate-300 p-2 text-center">${s.waktu}</td>
+            <td colspan="5" class="border border-slate-300 p-2 text-center uppercase tracking-wider">${s.status}</td>
+          </tr>`;
+        }
+
+        const cells = HARI.map(hari => {
+          if (hari === 'Senin' && s.jp === '1') {
+            return `<td class="border border-slate-300 p-2 text-center bg-slate-100 font-semibold text-slate-600">Upacara Bendera</td>`;
+          }
+          if (hari === 'Jumat' && Number(s.jp) > 6) {
+            return `<td class="border border-slate-300 p-2 text-center bg-slate-100 text-slate-400">Pulang</td>`;
+          }
+
+          const item = state.Jadwal_Final.find(j => j.Hari === hari && j.Urutan_JP === s.jp && j.ID_Kelas === kelasAktif);
+          const isSel = selectedCell && selectedCell.hari === hari && selectedCell.jp === s.jp;
+          let isBentrok = false;
+
+          if (item) {
+            const others = state.Jadwal_Final.filter(x => x !== item);
+            if (!isSlotValid(hari, s.jp, item.ID_Kelas, item.ID_Guru, item.Ruangan, others)) {
+              isBentrok = true;
+              conflicts.push(`${hari} JP-${s.jp} (${item.Mapel} - ${item.ID_Guru})`);
+            }
+          }
+
+          const locked = item && (item.Locked === 'TRUE' || item.Locked === true);
+          const guruObj = item ? getGuru(item.ID_Guru) : null;
+
+          return `<td onclick="klikSel('${hari}','${s.jp}')"
+            class="border border-slate-300 p-1.5 align-top cursor-pointer hover:bg-blue-50 transition ${isSel ? 'cell-selected' : ''} ${isBentrok ? 'cell-conflict' : ''}">
+            ${item ? `
+              <div class="flex justify-between items-start gap-1">
+                <div class="font-bold text-blue-900 leading-tight">${item.Mapel}</div>
+                <button onclick="event.stopPropagation(); toggleLock('${hari}','${s.jp}')" title="Kunci Slot" class="no-print text-xs">${locked ? '🔒' : '🔓'}</button>
+              </div>
+              <div class="text-[10px] text-slate-600 mt-0.5">${guruObj ? guruObj.Nama_Guru : item.ID_Guru}</div>
+              ${item.Ruangan ? `<div class="text-[9px] text-emerald-700 font-semibold">${item.Ruangan}</div>` : ''}
+              ${item.Mode_Gabungan === 'GABUNGAN' ? `<div class="text-[9px] bg-purple-100 text-purple-800 px-1 rounded inline-block mt-0.5">Gabungan Blok</div>` : ''}
+            ` : '<div class="text-slate-300 text-center py-2">—</div>'}
+          </td>`;
+        }).join('');
+
+        return `<tr>
+          <td class="border border-slate-300 p-2 text-center font-bold">${s.jp}</td>
+          <td class="border border-slate-300 p-2 text-center text-[11px] text-slate-600">${s.waktu}</td>
+          ${cells}
+        </tr>`;
+      }).join('');
+
+      const alertBox = document.getElementById('conflictAlert');
+      if (conflicts.length > 0) {
+        alertBox.classList.remove('hidden');
+        alertBox.innerHTML = `<strong>Terdeteksi ${conflicts.length} Bentrok:</strong> ${conflicts.join(', ')}`;
+      } else {
+        alertBox.classList.add('hidden');
+      }
+    }
+
+    function klikSel(hari, jp) {
+      const kelasAktif = document.getElementById('filterKelas').value;
+      if (!selectedCell) {
+        selectedCell = { hari, jp };
+      } else {
+        const a = state.Jadwal_Final.find(j => j.Hari === selectedCell.hari && j.Urutan_JP === selectedCell.jp && j.ID_Kelas === kelasAktif);
+        const b = state.Jadwal_Final.find(j => j.Hari === hari && j.Urutan_JP === jp && j.ID_Kelas === kelasAktif);
+        if (a) { a.Hari = hari; a.Urutan_JP = jp; }
+        if (b) { b.Hari = selectedCell.hari; b.Urutan_JP = selectedCell.jp; }
+        selectedCell = null;
+      }
+      renderJadwal();
+    }
+
+    function toggleLock(hari, jp) {
+      const kelasAktif = document.getElementById('filterKelas').value;
+      const item = state.Jadwal_Final.find(j => j.Hari === hari && j.Urutan_JP === jp && j.ID_Kelas === kelasAktif);
+      if (item) {
+        item.Locked = (item.Locked === 'TRUE' || item.Locked === true) ? 'FALSE' : 'TRUE';
+        renderJadwal();
+      }
+    }
+
+    function tambahGuruDemo() {
+      const nama = prompt('Masukkan Nama Lengkap Guru:');
+      if (!nama) return;
+      const id = 'G' + String(state.Master_Guru.length + 1).padStart(2, '0');
+      state.Master_Guru.push({ ID_Guru: id, Nama_Guru: nama, NIP_NUPTK: '-', Max_JP: '24', Boleh_Gabung_Kelas: 'Tidak', Request_Tidak_Bisa: '' });
+      refreshUI();
+    }
+
+    function tambahAgenda(e) {
+      e.preventDefault();
+      state.Kalender_Akademik.push({
+        Tanggal_Mulai: document.getElementById('kalMulai').value,
+        Tanggal_Selesai: document.getElementById('kalSelesai').value,
+        Nama_Kegiatan: document.getElementById('kalNama').value,
+        Kategori: document.getElementById('kalKat').value
+      });
+      e.target.reset();
+      refreshUI();
+    }
+
+    // ================= KONEKSI API GOOGLE APPS SCRIPT =================
+    function openModalAPI() {
+      document.getElementById('inputApiUrl').value = apiUrl;
+      document.getElementById('modalAPI').classList.remove('hidden');
+    }
+    function closeModalAPI() { document.getElementById('modalAPI').classList.add('hidden'); }
+    function updateBadge(connected) {
+      const b = document.getElementById('statusBadge');
+      b.textContent = connected ? 'Terhubung Google Sheets' : 'Mode Demo Lokal';
+      b.className = connected
+        ? 'text-xs px-2.5 py-1 rounded-full bg-emerald-500 text-white font-medium'
+        : 'text-xs px-2.5 py-1 rounded-full bg-amber-500 text-white font-medium';
+    }
+
+    function simpanApiUrl() {
+      apiUrl = document.getElementById('inputApiUrl').value.trim();
+      localStorage.setItem('gas_api_url', apiUrl);
+      closeModalAPI();
+      if (apiUrl) tarikDataDariSheets();
+    }
+
+    async function tarikDataDariSheets() {
+      try {
+        const res = await fetch(`${apiUrl}?action=getInitData`);
+        const json = await res.json();
+        if (json.status === 'ok') {
+          Object.keys(json.data).forEach(k => {
+            if (json.data[k] && json.data[k].length > 0) state[k] = json.data[k];
+          });
+          updateBadge(true);
+          refreshUI();
+        }
+      } catch (err) {
+        alert('Gagal terhubung ke API GAS: ' + err.message);
+        updateBadge(false);
+      }
+    }
+
+    async function simpanJadwalKeSheets() {
+      if (!apiUrl) { alert('Hubungkan API GAS terlebih dahulu di tombol kanan atas.'); return; }
+      const rows = state.Jadwal_Final.map(j => [
+        j.ID_Jadwal, j.Hari, j.Urutan_JP, j.ID_Kelas, j.ID_Guru, j.Mapel, j.Mode_Gabungan, j.Ruangan, j.Locked
+      ]);
+      try {
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'replaceAll', sheetName: 'Jadwal_Final', rows })
+        });
+        const json = await res.json();
+        alert(json.message || 'Jadwal berhasil disimpan ke Google Sheets!');
+      } catch (err) {
+        alert('Gagal menyimpan: ' + err.message);
+      }
+    }
+
+    async function submitGenerateSK(e) {
+      e.preventDefault();
+      if (!apiUrl) { alert('Hubungkan API GAS terlebih dahulu untuk generate PDF di Google Drive.'); return; }
+      const btn = document.getElementById('btnGenSK');
+      btn.disabled = true;
+      btn.textContent = 'Memproses PDF di Google Drive...';
+      try {
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'generateSK',
+            jenisSK: document.getElementById('skJenis').value,
+            idGuru: document.getElementById('skGuru').value,
+            perihal: document.getElementById('skPerihal').value,
+            tahunAjaran: document.getElementById('skTA').value,
+            semester: document.getElementById('skSemester').value
+          })
+        });
+        const json = await res.json();
+        if (json.status === 'ok') {
+          alert(`SK Berhasil Dibuat!\nNomor: ${json.nomorSurat}`);
+          state.Agenda_Surat_SK.push({
+            No_Urut: json.noUrut,
+            Nomor_Surat: json.nomorSurat,
+            Tanggal_SK: json.tanggalSK,
+            Jenis_SK: document.getElementById('skJenis').value,
+            Perihal: document.getElementById('skPerihal').value,
+            Penerima_Guru: json.namaGuru,
+            Link_PDF: json.linkPdf
+          });
+          refreshUI();
+        } else {
+          alert('Gagal: ' + json.message);
+        }
+      } catch (err) {
+        alert('Error: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Generate SK & Simpan PDF';
+      }
+    }
+  </script>
+</body>
+</html>
